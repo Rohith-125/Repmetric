@@ -1,0 +1,19 @@
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# Local SQLite database (regenerated via seed.py)
+*.db
+*.sqlite
+*.sqlite3
+instance/
+
+# Environment & IDE files
+.env
+.vscode/
+.idea/
+.DS_Store

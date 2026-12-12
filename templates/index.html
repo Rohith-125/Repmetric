@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repmetrics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          iron: { 950: "#12171e", 900: "#19202a", 800: "#222b37", 700: "#2f3a48", 500: "#64748b", 300: "#a9b4c2", 100: "#e6ebf1" },
+          plate: "#e0a43a",   // strength accent
+          tide: "#5fb3c9",    // body-metric accent
+          go: "#4fbf86",
+          stop: "#e0604f",
+        },
+        fontFamily: {
+          sans: ["Barlow", "system-ui", "sans-serif"],
+          cond: ["'Barlow Condensed'", "Barlow", "system-ui", "sans-serif"],
+        },
+      },
+    },
+  };
+</script>
+<style>
+  body { font-variant-numeric: tabular-nums; }
+  input, select, textarea {
+    background: #12171e; border: 1px solid #2f3a48; border-radius: 6px;
+    padding: .5rem .65rem; color: #e6ebf1; width: 100%;
+  }
+  input:focus, select:focus, textarea:focus, button:focus-visible {
+    outline: 2px solid #e0a43a; outline-offset: 1px;
+  }
+  .tab[aria-selected="true"] { color: #e6ebf1; border-color: #e0a43a; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body class="bg-iron-950 text-iron-100 font-sans min-h-screen">
+{% raw %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+  <!-- Header & controls -->
+  <header class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="font-cond text-4xl font-700 font-bold tracking-tight">RepMetrics</h1>
+      <p class="text-iron-300 text-sm">Strength and recomposition at a glance</p>
+    </div>
+    <div class="flex flex-wrap items-end gap-3">
+      <label class="text-sm text-iron-300">Lift
+        <select id="exerciseSelect" class="mt-1 min-w-[12rem]"></select>
+      </label>
+      <div class="text-sm text-iron-300">Timeframe
+        <div id="daysToggle" class="mt-1 flex rounded-md overflow-hidden border border-iron-700" role="group" aria-label="Timeframe">
+          <button data-days="30" class="px-3 py-2">30d</button>
+          <button data-days="60" class="px-3 py-2 border-x border-iron-700">60d</button>
+          <button data-days="90" class="px-3 py-2">90d</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Plateau banner -->
+  <section id="plateauBanner" class="rounded-lg border px-5 py-4 flex flex-wrap items-center gap-x-6 gap-y-2" aria-live="polite">
+    <span id="plateauBadge" class="font-cond text-2xl font-bold">Loading…</span>
+    <span id="plateauMsg" class="text-sm"></span>
+    <span id="plateauWeeks" class="text-xs text-iron-300 ml-auto"></span>
+  </section>
+
+  <!-- KPIs -->
+  <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="bg-iron-900 rounded-lg p-4 border-l-4 border-tide">
+      <p class="text-sm text-iron-300">Body weight, 7-day average</p>
+      <p class="font-cond text-4xl font-semibold mt-1"><span id="kpiWeight">–</span> <span class="text-lg text-iron-300">kg</span></p>
+      <p id="kpiWeightDate" class="text-xs text-iron-500"></p>
+    </div>
+    <div class="bg-iron-900 rounded-lg p-4 border-l-4 border-tide">
+      <p class="text-sm text-iron-300">Daily steps, 7-day average</p>
+      <p class="font-cond text-4xl font-semibold mt-1" id="kpiSteps">–</p>
+      <p id="kpiStepsDate" class="text-xs text-iron-500"></p>
+    </div>
+    <div class="bg-iron-900 rounded-lg p-4 border-l-4 border-plate">
+      <p class="text-sm text-iron-300">Peak e1RM, <span id="kpiLiftName">lift</span></p>
+      <p class="font-cond text-4xl font-semibold mt-1"><span id="kpiE1rm">–</span> <span class="text-lg text-iron-300">kg</span></p>
+      <p id="kpiE1rmDetail" class="text-xs text-iron-500"></p>
+    </div>
+  </section>
+
+  <!-- Charts -->
+  <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="bg-iron-900 rounded-lg p-4">
+      <h2 class="font-cond text-xl font-semibold">Strength progression</h2>
+      <p class="text-xs text-iron-300 mb-3">Session top-set e1RM and 3-week rolling average of weekly peaks (sets of 10 reps or fewer)</p>
+      <div class="h-72"><canvas id="strengthChart"></canvas></div>
+    </div>
+    <div class="bg-iron-900 rounded-lg p-4">
+      <h2 class="font-cond text-xl font-semibold">Body weight and steps</h2>
+      <p class="text-xs text-iron-300 mb-3">Daily weigh-ins, 7-day weight average, and 7-day step average</p>
+      <div class="h-72"><canvas id="bodyChart"></canvas></div>
+    </div>
+  </section>
+
+  <!-- Forms + feed -->
+  <section class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+    <div class="lg:col-span-2 bg-iron-900 rounded-lg p-4">
+      <div class="flex gap-4 border-b border-iron-700 mb-4" role="tablist">
+        <button class="tab pb-2 border-b-2 border-transparent text-iron-300" role="tab" aria-selected="true" data-tab="metricForm">Log metrics</button>
+        <button class="tab pb-2 border-b-2 border-transparent text-iron-300" role="tab" aria-selected="false" data-tab="workoutForm">Log workout</button>
+      </div>
+
+      <form id="metricForm" class="space-y-3" novalidate>
+        <label class="block text-sm text-iron-300">Date<input type="date" name="date" required class="mt-1"></label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block text-sm text-iron-300">Body weight (kg)<input type="number" name="body_weight_kg" step="0.1" min="0.1" class="mt-1"></label>
+          <label class="block text-sm text-iron-300">Steps<input type="number" name="step_count" step="1" min="0" class="mt-1"></label>
+        </div>
+        <label class="block text-sm text-iron-300">Notes<input type="text" name="notes" maxlength="255" class="mt-1"></label>
+        <button class="w-full bg-tide text-iron-950 font-semibold rounded-md py-2">Save metrics</button>
+        <p class="form-msg text-sm min-h-[1.25rem]" aria-live="polite"></p>
+      </form>
+
+      <form id="workoutForm" class="space-y-3 hidden" novalidate>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="block text-sm text-iron-300">Date<input type="date" name="date" required class="mt-1"></label>
+          <label class="block text-sm text-iron-300">Split
+            <input type="text" name="split_name" list="splitList" maxlength="50" required class="mt-1" placeholder="Push">
+            <datalist id="splitList"><option value="Push"><option value="Pull"><option value="Legs"></datalist>
+          </label>
+          <label class="block text-sm text-iron-300">Minutes<input type="number" name="duration_mins" min="1" step="1" class="mt-1"></label>
+        </div>
+        <div>
+          <div class="grid grid-cols-[1fr_4.5rem_3.5rem_3.5rem_2rem] gap-2 text-xs text-iron-300 px-0.5">
+            <span>Exercise</span><span>kg</span><span>Reps</span><span>RPE</span><span></span>
+          </div>
+          <div id="setRows" class="space-y-2 mt-1"></div>
+          <datalist id="exerciseList"></datalist>
+        </div>
+        <button type="button" id="addSet" class="text-sm text-plate font-semibold">+ Add set</button>
+        <button class="w-full bg-plate text-iron-950 font-semibold rounded-md py-2">Save workout</button>
+        <p class="form-msg text-sm min-h-[1.25rem]" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <div class="lg:col-span-3 bg-iron-900 rounded-lg p-4">
+      <h2 class="font-cond text-xl font-semibold mb-3">Recent workouts</h2>
+      <div id="recentFeed" class="space-y-3 max-h-[32rem] overflow-y-auto pr-1"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const state = { days: 60, exercise: "" };
+let strengthChart, bodyChart;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n, d = 1) => (n == null ? "–" : Number(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
+const DAY_MS = 864e5;
+const toTs = (iso) => Date.parse(iso + "T00:00:00");
+const shortDate = (ts) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+
+Chart.defaults.color = "#a9b4c2";
+Chart.defaults.borderColor = "#2f3a48";
+Chart.defaults.font.family = "Barlow, system-ui, sans-serif";
+
+// ------------------------------------------------------------------ data
+async function loadDashboard() {
+  const qs = new URLSearchParams({ days: state.days });
+  if (state.exercise) qs.set("exercise", state.exercise);
+  try {
+    const res = await fetch(`/api/dashboard?${qs}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    state.exercise = data.exercise_progression.exercise;
+    renderExercises(data.exercises);
+    renderKpis(data);
+    renderPlateau(data.exercise_progression.plateau_alert);
+    renderStrength(data.exercise_progression);
+    renderBody(data.daily_trends);
+    renderRecent(data.recent_workouts);
+  } catch (err) {
+    $("plateauBadge").textContent = "Dashboard unavailable";
+    $("plateauMsg").textContent = `Could not load /api/dashboard: ${err.message}`;
+  }
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+// ------------------------------------------------------------------ renderers
+function renderExercises(list) {
+  const sel = $("exerciseSelect");
+  const names = list.includes(state.exercise) || !state.exercise ? list : [state.exercise, ...list];
+  sel.innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join("");
+  sel.value = state.exercise;
+  $("exerciseList").innerHTML = list.map((n) => `<option value="${esc(n)}">`).join("");
+}
+
+function lastWith(rows, key) {
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i][key] != null) return rows[i];
+  return null;
+}
+
+function renderKpis({ daily_trends: trends, exercise_progression: prog }) {
+  const w = lastWith(trends, "weight_7d_sma");
+  const s = lastWith(trends, "steps_7d_sma");
+  $("kpiWeight").textContent = fmt(w?.weight_7d_sma, 1);
+  $("kpiWeightDate").textContent = w ? `as of ${w.date}` : "No weigh-ins in range";
+  $("kpiSteps").textContent = s ? Math.round(s.steps_7d_sma).toLocaleString() : "–";
+  $("kpiStepsDate").textContent = s ? `as of ${s.date}` : "No step data in range";
+
+  const best = prog.sessions.reduce((a, b) => (!a || b.peak_e1rm > a.peak_e1rm ? b : a), null);
+  $("kpiLiftName").textContent = prog.exercise;
+  $("kpiE1rm").textContent = fmt(best?.peak_e1rm, 1);
+  $("kpiE1rmDetail").textContent = best
+    ? `${best.top_weight_kg} kg × ${best.top_reps} on ${best.date}`
+    : "No sets of 10 reps or fewer in range";
+}
+
+function renderPlateau(alert) {
+  const banner = $("plateauBanner"), badge = $("plateauBadge");
+  const insufficient = alert.pct_change == null;
+  const tone = alert.is_plateaued
+    ? { cls: "bg-stop/15 border-stop text-stop", label: "Plateau detected" }
+    : insufficient
+      ? { cls: "bg-plate/10 border-plate/60 text-plate", label: "Not enough data" }
+      : { cls: "bg-go/10 border-go text-go", label: "Progressing" };
+  banner.className = `rounded-lg border px-5 py-4 flex flex-wrap items-center gap-x-6 gap-y-2 ${tone.cls}`;
+  badge.textContent = tone.label;
+  $("plateauMsg").textContent = alert.message;
+  $("plateauMsg").className = "text-sm text-iron-100";
+  $("plateauWeeks").textContent = alert.weeks_evaluated.length ? `Weeks ${alert.weeks_evaluated.join(", ")}` : "";
+}
+
+function renderStrength(prog) {
+  const points = prog.sessions.map((s) => ({ x: toTs(s.date), y: s.peak_e1rm, s }));
+  // Plot each weekly rolling value mid-week so it sits among that week's sessions.
+  const rolling = prog.weekly_summary.map((w) => ({ x: toTs(w.week_start) + 3 * DAY_MS, y: w.rolling_3w_avg, w }));
+  const data = {
+    datasets: [
+      { type: "scatter", label: "Session peak e1RM", data: points, backgroundColor: "#e0a43a", pointRadius: 4, pointHoverRadius: 6 },
+      { type: "line", label: "3-week rolling avg", data: rolling, borderColor: "#e6ebf1", backgroundColor: "#e6ebf1", borderWidth: 2, pointRadius: 2, tension: 0.25 },
+    ],
+  };
+  const options = {
+    maintainAspectRatio: false,
+    interaction: { mode: "nearest", intersect: false },
+    scales: {
+      x: { type: "linear", ticks: { callback: (v) => shortDate(v), maxTicksLimit: 8 }, grid: { display: false } },
+      y: { title: { display: true, text: "kg" } },
+    },
+    plugins: {
+      legend: { position: "bottom" },
+      tooltip: {
+        callbacks: {
+          title: (items) => {
+            const r = items[0].raw;
+            return r.s ? r.s.date : `Week ${r.w.week}`;
+          },
+          label: (item) => {
+            const r = item.raw;
+            return r.s
+              ? `${fmt(r.y, 2)} kg e1RM (${r.s.top_weight_kg} kg × ${r.s.top_reps})`
+              : `${fmt(r.y, 2)} kg avg (${r.w.weeks_in_window}-wk window, peak ${fmt(r.w.peak_e1rm, 2)})`;
+          },
+        },
+      },
+    },
+  };
+  if (strengthChart) { strengthChart.data = data; strengthChart.update(); }
+  else strengthChart = new Chart($("strengthChart"), { data, options });
+}
+
+function renderBody(trends) {
+  const data = {
+    labels: trends.map((t) => shortDate(toTs(t.date))),
+    datasets: [
+      { type: "line", label: "Weigh-in", data: trends.map((t) => t.body_weight_kg), showLine: false, pointRadius: 3, backgroundColor: "#5fb3c9", borderColor: "#5fb3c9", yAxisID: "y", order: 1 },
+      { type: "line", label: "Weight 7-day avg", data: trends.map((t) => t.weight_7d_sma), borderColor: "#e6ebf1", borderWidth: 2, pointRadius: 0, tension: 0.3, spanGaps: true, yAxisID: "y", order: 0 },
+      { type: "bar", label: "Steps 7-day avg", data: trends.map((t) => t.steps_7d_sma), backgroundColor: "rgba(100,116,139,.35)", yAxisID: "y1", order: 2 },
+    ],
+  };
+  const options = {
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    scales: {
+      x: { ticks: { maxTicksLimit: 8 }, grid: { display: false } },
+      y: { position: "left", title: { display: true, text: "kg" } },
+      y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: "steps" } },
+    },
+    plugins: { legend: { position: "bottom" } },
+  };
+  if (bodyChart) { bodyChart.data = data; bodyChart.update(); }
+  else bodyChart = new Chart($("bodyChart"), { data, options });
+}
+
+function renderRecent(workouts) {
+  const feed = $("recentFeed");
+  if (!workouts.length) {
+    feed.innerHTML = `<p class="text-sm text-iron-300">No workouts yet. Log one to see it here.</p>`;
+    return;
+  }
+  feed.innerHTML = workouts.map((w) => {
+    const byEx = {};
+    w.sets.forEach((s) => (byEx[s.exercise_name] ??= []).push(s));
+    const rows = Object.entries(byEx).map(([name, sets]) => {
+      const top = Math.max(...sets.filter((s) => s.reps <= 10).map((s) => s.calculated_e1rm ?? 0), 0);
+      const chips = sets.map((s) =>
+        `<span class="inline-block bg-iron-800 rounded px-1.5 py-0.5 ${s.reps > 10 ? "text-iron-500" : ""}" title="${s.reps > 10 ? "High-rep set, excluded from peaks" : `e1RM ${fmt(s.calculated_e1rm, 2)} kg`}">${s.weight_kg}×${s.reps}${s.rpe != null ? ` @${s.rpe}` : ""}</span>`
+      ).join(" ");
+      return `<tr class="border-t border-iron-800 align-top">
+        <td class="py-1.5 pr-3 font-medium whitespace-nowrap">${esc(name)}</td>
+        <td class="py-1.5 pr-3 text-xs leading-6">${chips}</td>
+        <td class="py-1.5 text-right font-cond text-lg text-plate whitespace-nowrap">${top ? fmt(top, 1) : "–"}</td></tr>`;
+    }).join("");
+    return `<article class="bg-iron-950/60 rounded-md p-3">
+      <div class="flex items-baseline gap-3 mb-1">
+        <span class="font-cond text-lg font-semibold">${esc(w.split_name)}</span>
+        <span class="text-sm text-iron-300">${esc(w.date)}</span>
+        ${w.duration_mins ? `<span class="text-xs text-iron-500">${w.duration_mins} min</span>` : ""}
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-sm">
+        <thead><tr class="text-xs text-iron-500 text-left"><th class="font-normal">Exercise</th><th class="font-normal">Sets (kg×reps @RPE)</th><th class="font-normal text-right">Top e1RM</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+    </article>`;
+  }).join("");
+}
+
+// ------------------------------------------------------------------ forms
+function setMsg(form, text, ok) {
+  const el = form.querySelector(".form-msg");
+  el.textContent = text;
+  el.className = `form-msg text-sm min-h-[1.25rem] ${ok ? "text-go" : "text-stop"}`;
+}
+
+function addSetRow(prefill = {}) {
+  const row = document.createElement("div");
+  row.className = "set-row grid grid-cols-[1fr_4.5rem_3.5rem_3.5rem_2rem] gap-2";
+  row.innerHTML = `
+    <input name="exercise_name" list="exerciseList" maxlength="100" placeholder="Exercise" aria-label="Exercise" value="${esc(prefill.exercise_name ?? "")}">
+    <input name="weight_kg" type="number" step="0.5" min="0.5" aria-label="Weight in kg" value="${prefill.weight_kg ?? ""}">
+    <input name="reps" type="number" step="1" min="1" aria-label="Reps" value="${prefill.reps ?? ""}">
+    <input name="rpe" type="number" step="0.5" min="1" max="10" aria-label="RPE">
+    <button type="button" class="remove text-iron-500 hover:text-stop text-lg" aria-label="Remove set">×</button>`;
+  row.querySelector(".remove").onclick = () => { if ($("setRows").children.length > 1) row.remove(); };
+  $("setRows").appendChild(row);
+}
+
+$("addSet").onclick = () => {
+  // Carry the previous row's exercise and load forward for faster logging.
+  const last = $("setRows").lastElementChild;
+  const get = (n) => last?.querySelector(`[name=${n}]`).value;
+  addSetRow(last ? { exercise_name: get("exercise_name"), weight_kg: get("weight_kg"), reps: get("reps") } : {});
+};
+
+$("metricForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target, fd = new FormData(f);
+  const body = { date: fd.get("date") };
+  // Only send filled fields, so blanks never clear stored values.
+  if (fd.get("body_weight_kg")) body.body_weight_kg = Number(fd.get("body_weight_kg"));
+  if (fd.get("step_count")) body.step_count = Number(fd.get("step_count"));
+  if (fd.get("notes").trim()) body.notes = fd.get("notes").trim();
+  try {
+    await postJson("/api/metrics", body);
+    setMsg(f, `Saved metrics for ${body.date}.`, true);
+    f.reset(); f.date.value = todayIso();
+    loadDashboard();
+  } catch (err) { setMsg(f, err.message, false); }
+};
+
+$("workoutForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target, fd = new FormData(f);
+  const counters = {};
+  const sets = [...document.querySelectorAll(".set-row")]
+    .map((r) => Object.fromEntries([...r.querySelectorAll("input")].map((i) => [i.name, i.value.trim()])))
+    .filter((r) => r.exercise_name || r.weight_kg || r.reps)
+    .map((r) => {
+      const key = r.exercise_name.toLowerCase();
+      counters[key] = (counters[key] ?? 0) + 1;   // set_number counts per exercise
+      return {
+        exercise_name: r.exercise_name,
+        set_number: counters[key],
+        weight_kg: r.weight_kg === "" ? null : Number(r.weight_kg),
+        reps: r.reps === "" ? null : Number(r.reps),
+        rpe: r.rpe === "" ? null : Number(r.rpe),
+      };
+    });
+  const body = {
+    date: fd.get("date"),
+    split_name: fd.get("split_name"),
+    duration_mins: fd.get("duration_mins") ? Number(fd.get("duration_mins")) : null,
+    sets,
+  };
+  try {
+    const saved = await postJson("/api/workouts", body);
+    setMsg(f, `Saved ${saved.split_name} workout with ${saved.sets.length} sets.`, true);
+    f.reset(); f.date.value = todayIso();
+    $("setRows").innerHTML = ""; addSetRow();
+    loadDashboard();
+  } catch (err) { setMsg(f, err.message, false); }
+};
+
+// ------------------------------------------------------------------ controls
+function syncDaysToggle() {
+  document.querySelectorAll("#daysToggle button").forEach((b) => {
+    const on = Number(b.dataset.days) === state.days;
+    b.setAttribute("aria-pressed", on);
+    b.className = b.className.replace(/\s?(bg-plate text-iron-950 font-semibold|bg-iron-900 text-iron-300)/g, "") +
+      (on ? " bg-plate text-iron-950 font-semibold" : " bg-iron-900 text-iron-300");
+  });
+}
+
+document.querySelectorAll("#daysToggle button").forEach((b) =>
+  b.addEventListener("click", () => { state.days = Number(b.dataset.days); syncDaysToggle(); loadDashboard(); }));
+
+$("exerciseSelect").onchange = (e) => { state.exercise = e.target.value; loadDashboard(); };
+
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => {
+    const on = x === t;
+    x.setAttribute("aria-selected", on);
+    $(x.dataset.tab).classList.toggle("hidden", !on);
+  });
+}));
+
+// ------------------------------------------------------------------ init
+document.querySelectorAll("input[type=date]").forEach((i) => (i.value = todayIso()));
+addSetRow();
+syncDaysToggle();
+loadDashboard();
+</script>
+{% endraw %}
+</body>
+</html>
