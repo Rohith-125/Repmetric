@@ -1,6 +1,6 @@
-# Repmetrics — Strength & Body Recomposition Analytics Dashboard
+# RepMetrics — Strength & Body Recomposition Analytics Dashboard
 
-A full-stack personal fitness and strength telemetry web application built with **Python**, **Flask**, **SQLAlchemy**, **SQLite**, **Tailwind CSS**, and **Chart.js**. Repmetrics logs daily body weight, step counts, and resistance training sets to compute estimated 1RM (e1RM) progression curves, 7-day rolling averages, and automated plateau detection alerts.
+A full-stack personal fitness and strength telemetry web application built with **Python**, **Flask**, **SQLAlchemy**, **SQLite**, **Tailwind CSS**, and **Chart.js**. RepMetrics logs daily body weight, step counts, and resistance training sets to compute estimated 1RM (e1RM) progression curves, 7-day rolling averages, and automated plateau detection alerts.
 
 ## Features
 - **Estimated 1RM Progression Curves:** Computes session peak e1RM using the Epley formula (capped at $\le 10$ reps to prevent high-rep distortion) and plots session-by-session progression alongside a 3-week rolling average.
