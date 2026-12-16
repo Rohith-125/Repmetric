@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
@@ -272,6 +273,41 @@ def create_workout() -> tuple[Any, int]:
     db.session.add(workout)
     db.session.commit()  # workout + all sets commit (or roll back) together
     return jsonify(_serialize_workout(workout)), 201
+
+
+@app.get("/api/exercises/<path:exercise_name>/last")
+def last_exercise_session(exercise_name: str) -> tuple[Any, int]:
+    """Sets for `exercise_name` from the most recent workout that included it."""
+    column = getattr(WorkoutSet, EXERCISE)
+    matches = func.lower(column) == exercise_name.strip().lower()
+
+    workout = (
+        Workout.query.join(Workout.sets)
+        .filter(matches)
+        .order_by(Workout.date.desc(), Workout.id.desc())
+        .first()
+    )
+    if workout is None:
+        return jsonify(exercise_name=exercise_name, date=None, sets=[]), 200
+
+    sets = (
+        WorkoutSet.query.filter(WorkoutSet.workout_id == workout.id, matches)
+        .order_by(WorkoutSet.set_number, WorkoutSet.id)
+        .all()
+    )
+    return jsonify(
+        exercise_name=getattr(sets[0], EXERCISE),
+        date=_iso(workout.date),
+        sets=[
+            {
+                "set_number": s.set_number,
+                "weight_kg": s.weight_kg,
+                "reps": s.reps,
+                "rpe": getattr(s, "rpe", None),
+            }
+            for s in sets
+        ],
+    ), 200
 
 
 # --------------------------------------------------------------------------- errors

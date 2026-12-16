@@ -137,9 +137,13 @@
             <span>Exercise</span><span>kg</span><span>Reps</span><span>RPE</span><span></span>
           </div>
           <div id="setRows" class="space-y-2 mt-1"></div>
-          <datalist id="exerciseList"></datalist>
+          <datalist id="exercise-options"></datalist>
         </div>
-        <button type="button" id="addSet" class="text-sm text-plate font-semibold">+ Add set</button>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" id="addSet" class="text-sm text-plate font-semibold">+ Add set</button>
+          <button type="button" id="copyLast" class="text-sm border border-iron-700 rounded-md px-2.5 py-1 hover:border-plate disabled:opacity-50">Copy Last</button>
+          <span id="copyStatus" class="text-xs text-iron-300" role="status"></span>
+        </div>
         <button class="w-full bg-plate text-iron-950 font-semibold rounded-md py-2">Save workout</button>
         <p class="form-msg text-sm min-h-[1.25rem]" aria-live="polite"></p>
       </form>
@@ -202,7 +206,7 @@ function renderExercises(list) {
   const names = list.includes(state.exercise) || !state.exercise ? list : [state.exercise, ...list];
   sel.innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join("");
   sel.value = state.exercise;
-  $("exerciseList").innerHTML = list.map((n) => `<option value="${esc(n)}">`).join("");
+  $("exercise-options").innerHTML = list.map((n) => `<option value="${esc(n)}"></option>`).join("");
 }
 
 function lastWith(rows, key) {
@@ -346,10 +350,10 @@ function addSetRow(prefill = {}) {
   const row = document.createElement("div");
   row.className = "set-row grid grid-cols-[1fr_4.5rem_3.5rem_3.5rem_2rem] gap-2";
   row.innerHTML = `
-    <input name="exercise_name" list="exerciseList" maxlength="100" placeholder="Exercise" aria-label="Exercise" value="${esc(prefill.exercise_name ?? "")}">
+    <input name="exercise_name" list="exercise-options" maxlength="100" placeholder="Exercise" aria-label="Exercise" value="${esc(prefill.exercise_name ?? "")}">
     <input name="weight_kg" type="number" step="0.5" min="0.5" aria-label="Weight in kg" value="${prefill.weight_kg ?? ""}">
     <input name="reps" type="number" step="1" min="1" aria-label="Reps" value="${prefill.reps ?? ""}">
-    <input name="rpe" type="number" step="0.5" min="1" max="10" aria-label="RPE">
+    <input name="rpe" type="number" step="0.5" min="1" max="10" aria-label="RPE" value="${prefill.rpe ?? ""}">
     <button type="button" class="remove text-iron-500 hover:text-stop text-lg" aria-label="Remove set">×</button>`;
   row.querySelector(".remove").onclick = () => { if ($("setRows").children.length > 1) row.remove(); };
   $("setRows").appendChild(row);
@@ -360,6 +364,48 @@ $("addSet").onclick = () => {
   const last = $("setRows").lastElementChild;
   const get = (n) => last?.querySelector(`[name=${n}]`).value;
   addSetRow(last ? { exercise_name: get("exercise_name"), weight_kg: get("weight_kg"), reps: get("reps") } : {});
+};
+
+let activeRow = null;
+const rowName = (row) => row.querySelector("[name=exercise_name]").value.trim().toLowerCase();
+const isBlank = (row) => [...row.querySelectorAll("input")].every((i) => !i.value.trim());
+
+$("setRows").addEventListener("focusin", (e) => { activeRow = e.target.closest(".set-row"); });
+$("workoutForm").addEventListener("reset", () => { $("copyStatus").textContent = ""; });
+
+$("copyLast").onclick = async () => {
+  const button = $("copyLast"), status = $("copyStatus"), box = $("setRows");
+  // Use the row being edited, else the last row that names an exercise.
+  const source = activeRow?.isConnected && rowName(activeRow) ? activeRow : [...box.children].findLast(rowName);
+  if (!source) { status.textContent = "Enter an exercise first"; return; }
+
+  const name = source.querySelector("[name=exercise_name]").value.trim();
+  const key = name.toLowerCase();
+  button.disabled = true;
+  status.textContent = "Loading…";
+  try {
+    const res = await fetch(`/api/exercises/${encodeURIComponent(name)}/last`);
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    const data = await res.json();
+    // Drop the response if the row was removed or renamed while loading.
+    if (!source.isConnected || rowName(source) !== key) { status.textContent = ""; return; }
+    if (!data.sets.length) { status.textContent = "No previous session found"; return; }
+
+    const current = [...box.children];
+    const old = current.filter((r) => rowName(r) === key);
+    const anchor = old[0];
+    data.sets.forEach((s) => {
+      addSetRow({ ...s, exercise_name: data.exercise_name });
+      box.insertBefore(box.lastElementChild, anchor);
+    });
+    activeRow = anchor.previousElementSibling;
+    current.filter((r) => old.includes(r) || isBlank(r)).forEach((r) => r.remove());
+    status.textContent = `Loaded sets from ${data.date}`;
+  } catch {
+    status.textContent = "Couldn't load the last session. Try again.";
+  } finally {
+    button.disabled = false;
+  }
 };
 
 $("metricForm").onsubmit = async (e) => {
